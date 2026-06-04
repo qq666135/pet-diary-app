@@ -4,12 +4,24 @@ import { useState, useEffect, useCallback } from 'react'
 const USERS_KEY = 'pet-diary-users'
 const SESSION_KEY = 'pet-diary-session'
 
-// 简单 SHA-256 哈希（浏览器 Web Crypto API）
+// 简易哈希（优先用 Web Crypto，不可用时回退纯 JS，兼容老 Android WebView）
 async function sha256(message) {
-  const msgBuffer = new TextEncoder().encode(message)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer)
-  const hashArray = Array.from(new Uint8Array(hashBuffer))
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
+  try {
+    if (crypto?.subtle) {
+      const msgBuffer = new TextEncoder().encode(message)
+      const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer)
+      const hashArray = Array.from(new Uint8Array(hashBuffer))
+      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('')
+    }
+  } catch {}
+  // 纯 JS 回退：简单但足够用于本地单机密码验证
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < message.length; i++) {
+    const ch = message.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')
 }
 
 function loadUsers() {

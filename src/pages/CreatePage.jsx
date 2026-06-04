@@ -1,5 +1,5 @@
 // Create pet page
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { getEmoji } from '../utils/storage'
 import { compressImage } from '../utils/helpers'
 
@@ -11,23 +11,29 @@ export default function CreatePage({ onSave, onBack }) {
   const [birthday, setBirthday] = useState('')
   const [photo, setPhoto] = useState('')
   const [preview, setPreview] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
-  const handlePhoto = (e) => {
-    const f = e.target.files[0]
+  const handlePhoto = async (e) => {
+    const f = e.target.files?.[0]
     if (!f) return
     const r = new FileReader()
-    r.onload = () => {
-      compressImage(r.result, { maxSize: 800, quality: 0.75 }).then(compressed => {
-        setPhoto(compressed); setPreview(compressed)
-      })
+    r.onload = async () => {
+      const compressed = await compressImage(r.result, { maxSize: 800, quality: 0.75 })
+      setPhoto(compressed); setPreview(compressed)
     }
     r.readAsDataURL(f)
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!name.trim()) return
-    onSave({ name: name.trim(), breed: breed.trim(), birthday, photo })
+    setSubmitting(true)
+    try {
+      await onSave({ name: name.trim(), breed: breed.trim(), birthday, photo })
+    } catch (err) {
+      // 错误已在 onSave 内部处理
+    }
+    setSubmitting(false)
   }
 
   return (
@@ -38,10 +44,33 @@ export default function CreatePage({ onSave, onBack }) {
       </header>
 
       <form className="form-create" onSubmit={handleSubmit}>
-        <div className="photo-upload" onClick={() => document.getElementById('pic-input').click()}>
-          {preview ? <img src={preview} alt="preview" />
-            : <div className="photo-placeholder"><span>📷</span><p>点击上传照片</p></div>}
-          <input id="pic-input" type="file" accept="image/*" hidden onChange={handlePhoto} />
+        {/* 照片区域：支持拍照 + 相册 */}
+        <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
+          <div
+            className="photo-upload"
+            onClick={() => document.getElementById('pic-input').click()}
+            style={{ flex: 1 }}
+          >
+            {preview ? <img src={preview} alt="preview" />
+              : <div className="photo-placeholder"><span>🖼️</span><p>从相册选择</p></div>}
+            <input id="pic-input" type="file" accept="image/*" hidden onChange={handlePhoto} />
+          </div>
+          <div
+            className="photo-upload"
+            onClick={() => document.getElementById('camera-input').click()}
+            style={{ flex: 1 }}
+          >
+            {preview ? <img src={preview} alt="preview" />
+              : <div className="photo-placeholder"><span>📸</span><p>拍照</p></div>}
+            <input
+              id="camera-input"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={handlePhoto}
+            />
+          </div>
         </div>
 
         <div className="form-group">
@@ -66,7 +95,9 @@ export default function CreatePage({ onSave, onBack }) {
             max={new Date().toISOString().slice(0, 10)} />
         </div>
 
-        <button type="submit" className="btn-primary" disabled={!name.trim()}>✅ 创建档案</button>
+        <button type="submit" className="btn-primary" disabled={!name.trim() || submitting}>
+          {submitting ? '⏳ 创建中...' : '✅ 创建档案'}
+        </button>
       </form>
     </div>
   )

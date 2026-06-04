@@ -104,7 +104,7 @@ export default function App() {
         )}
 
         {page === 'create' && (
-          <CreatePage onSave={(pet) => { addPet(pet); setPage(null); setTab('home') }}
+          <CreatePage onSave={async (pet) => { await addPet(pet); setPage(null); setTab('home') }}
             onBack={() => setPage(null)} />
         )}
 

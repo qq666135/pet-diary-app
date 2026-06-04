@@ -29,16 +29,19 @@ export default function usePetData() {
   // ====== 数据操作 ======
 
   const addPet = useCallback(async (pet) => {
-    if (!data) return
-    const newData = { ...data, pets: [...data.pets, { ...pet, id: genId(), entries: [] }] }
+    // 数据未加载完成时，等一帧再试
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
+    const newData = { ...currentData, pets: [...currentData.pets, { ...pet, id: genId(), entries: [] }] }
     await save(newData)
     toastIt('✅ 毛孩子添加成功！', 'success')
   }, [data, save, toastIt])
 
   const addEntry = useCallback(async (petId, entry) => {
-    // 手机端：照片转文件存储
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
     const processed = await saveEntryPhotos(entry, petId)
-    const newData = { ...data, pets: data.pets.map(p =>
+    const newData = { ...currentData, pets: currentData.pets.map(p =>
       p.id === petId ? { ...p, entries: [{ ...processed, id: genId() }, ...p.entries] } : p
     )}
     await save(newData)
@@ -46,9 +49,10 @@ export default function usePetData() {
   }, [data, save, toastIt])
 
   const updateEntry = useCallback(async (petId, entryId, updates) => {
-    // 手机端：新照片转文件存储
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
     const processed = await saveEntryPhotos(updates, petId)
-    const newData = { ...data, pets: data.pets.map(p =>
+    const newData = { ...currentData, pets: currentData.pets.map(p =>
       p.id === petId ? { ...p, entries: p.entries.map(e =>
         e.id === entryId ? { ...e, ...processed } : e
       )} : p
@@ -58,7 +62,9 @@ export default function usePetData() {
   }, [data, save, toastIt])
 
   const deleteEntry = useCallback(async (petId, entryId) => {
-    const newData = { ...data, pets: data.pets.map(p =>
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
+    const newData = { ...currentData, pets: currentData.pets.map(p =>
       p.id === petId ? { ...p, entries: p.entries.filter(e => e.id !== entryId) } : p
     )}
     await save(newData)
@@ -66,21 +72,24 @@ export default function usePetData() {
   }, [data, save, toastIt])
 
   const deletePet = useCallback(async (petId) => {
-    const newData = { ...data, pets: data.pets.filter(p => p.id !== petId) }
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
+    const newData = { ...currentData, pets: currentData.pets.filter(p => p.id !== petId) }
     await save(newData)
     toastIt('已删除宠物档案')
   }, [data, save, toastIt])
 
   const addAiPhoto = useCallback(async (petId, dataUrl, styleId) => {
+    const currentData = data || await loadData()
+    if (!currentData) return toastIt('⚠️ 数据加载中，请稍后再试', 'error')
     const style = AI_STYLES_DATA.find(s => s.id === styleId)
     const entry = {
       id: genId(), date: new Date().toISOString().slice(0, 10),
       photos: [dataUrl], content: `🤖 AI写真 · ${style?.name || styleId}`,
       type: 'ai-photo', styleId, tags: ['AI写真'],
     }
-    // 手机端：AI生成的照片转文件存储
     const processed = await saveEntryPhotos(entry, petId)
-    const newData = { ...data, pets: data.pets.map(p =>
+    const newData = { ...currentData, pets: currentData.pets.map(p =>
       p.id === petId ? { ...p, entries: [processed, ...p.entries] } : p
     )}
     await save(newData)
