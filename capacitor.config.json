@@ -1,0 +1,28 @@
+{
+  "appId": "com.petdiary.app",
+  "appName": "毛孩子成长记",
+  "webDir": "dist",
+  "server": {
+    "cleartext": true
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "backgroundColor": "#FFFBF7"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#FFFBF7"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 2000,
+      "backgroundColor": "#FFFBF7",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "dark",
+      "backgroundColor": "#FFFBF7"
+    }
+  }
+}

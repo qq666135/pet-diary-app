@@ -1,6 +1,6 @@
 // 模板广场 - 选模板→选宠物→自动生成分享图→保存
 import { useState, useMemo } from 'react'
-import { getEmoji, formatDate } from '../utils/storage'
+import { getEmoji, formatDate, getPhotoSrc, saveImageToGallery } from '../utils/storage'
 import { loadImage, mulberry32 } from '../utils/helpers'
 
 // 模板分类
@@ -34,10 +34,10 @@ const TEMPLATES = [
   { id: 't15', cat: 'review', name: '朋友圈长图', desc: '适配朋友圈的长图卡片', icon: '📱', color: '#06B6D4' },
 ]
 
-// 获取条目的第一张照片URL（兼容新旧格式）
+// 获取条目的第一张照片URL（兼容 base64 和文件路径）
 function getPhotoUrl(entry) {
-  if (entry.photos && entry.photos.length > 0) return entry.photos[0]
-  return entry.photo || ''
+  const raw = (entry.photos && entry.photos.length > 0) ? entry.photos[0] : (entry.photo || '')
+  return getPhotoSrc(raw)
 }
 
 // Canvas生成各类型模板（异步版本，先加载图片再绘制）
@@ -490,13 +490,10 @@ export default function TemplatesPage({ pets = [] }) {
     setGenerating(false)
   }
 
-  // 保存图片
-  const handleSave = () => {
+  // 保存图片到相册
+  const handleSave = async () => {
     if (!generated) return
-    const a = document.createElement('a')
-    a.href = generated.dataUrl
-    a.download = `${generated.petName}_模板分享.jpg`
-    a.click()
+    await saveImageToGallery(generated.dataUrl, `${generated.petName}_模板分享.jpg`)
   }
 
   // 复制文案

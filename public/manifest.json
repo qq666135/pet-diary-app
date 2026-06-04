@@ -1,0 +1,17 @@
+{
+  "name": "毛孩子成长记",
+  "short_name": "毛孩子",
+  "description": "记录与毛孩子的每一个温暖瞬间",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFBF7",
+  "theme_color": "#FF8C42",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

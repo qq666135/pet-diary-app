@@ -1,16 +1,30 @@
-// 主应用组件 - 路由、底部导航
-import { useState } from 'react'
+// 主应用组件 - 路由、底部导航、认证
+import { useState, Suspense, lazy, useEffect } from 'react'
 import { useTheme } from './context/ThemeContext'
 import usePetData from './hooks/usePetData'
-import HomePage from './pages/HomePage'
-import CreatePage from './pages/CreatePage'
-import TimelinePage from './pages/TimelinePage'
-import AiStudioPage from './pages/AiStudioPage'
-import TemplatesPage from './pages/TemplatesPage'
-import ProfilePage from './pages/ProfilePage'
+import useAuth from './hooks/useAuth'
 import BottomNav from './components/BottomNav'
 import ErrorBoundary from './components/ErrorBoundary'
+import InstallBanner from './components/InstallBanner'
 import './App.css'
+
+// 页面懒加载
+const HomePage = lazy(() => import('./pages/HomePage'))
+const CreatePage = lazy(() => import('./pages/CreatePage'))
+const TimelinePage = lazy(() => import('./pages/TimelinePage'))
+const AiStudioPage = lazy(() => import('./pages/AiStudioPage'))
+const TemplatesPage = lazy(() => import('./pages/TemplatesPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const WelcomePage = lazy(() => import('./pages/WelcomePage'))
+const AuthPage = lazy(() => import('./pages/AuthPage'))
+
+function PageFallback() {
+  return (
+    <div className="page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+      <span className="spinner big" />
+    </div>
+  )
+}
 
 export default function App() {
   const {
@@ -19,32 +33,69 @@ export default function App() {
     totalEntries, totalAi,
   } = usePetData()
 
+  const { user, loading: authLoading, isLoggedIn, signOut } = useAuth()
+
   const [tab, setTab] = useState('home')
   const [page, setPage] = useState(null)
   const [currentPetId, setCurrentPetId] = useState(null)
   const { themeId, bgImage } = useTheme()
 
-  const currentPet = data.pets.find(p => p.id === currentPetId)
+  // 认证相关状态
+  const [authMode, setAuthMode] = useState(null)  // 'login' | 'register' | null
+  const [showWelcome, setShowWelcome] = useState(false)
 
-  // 导航切换时清空子页面和选中宠物
+  // 启动时：无本地数据 + 未登录 → 弹出欢迎引导
+  useEffect(() => {
+    if (authLoading) return
+    if (!isLoggedIn && data.pets.length === 0) {
+      setShowWelcome(true)
+    }
+  }, [authLoading, isLoggedIn, data.pets.length])
+
+  // 离线检测
+  const [isOnline, setIsOnline] = useState(() => typeof navigator !== 'undefined' ? navigator.onLine : true)
+  useEffect(() => {
+    const goOnline = () => setIsOnline(true)
+    const goOffline = () => setIsOnline(false)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    return () => { window.removeEventListener('online', goOnline); window.removeEventListener('offline', goOffline) }
+  }, [])
+
+  const currentPet = data.pets.find(p => p.id === currentPetId)
   const switchTab = (t) => { setTab(t); setPage(null); setCurrentPetId(null) }
 
+  // --- 主应用（始终显示，BottomNav 始终可见）---
   return (
-    <div className="app" style={bgImage ? {
-      background: `url(${bgImage}) center/cover fixed`,
-      backgroundSize: 'cover',
-    } : {}}>
-      {bgImage && <div style={{
-        position: 'fixed', inset: 0, zIndex: 0,
-        background: 'rgba(255,255,255,0.75)',
-      }} />}
+    <div className="app">
+      {bgImage && <>
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 0,
+          background: `url(${bgImage}) center/cover fixed`,
+        }} />
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 0,
+          background: 'rgba(255,255,255,0.75)',
+        }} />
+      </>}
 
       {toast && <div className={`toast toast-${toastType}`}>{toast}</div>}
 
+      {!isOnline && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, zIndex: 400,
+          background: '#FEF3C7', color: '#92400E', textAlign: 'center',
+          padding: '8px 16px', fontSize: 13, fontWeight: 600,
+          borderBottom: '2px solid #F59E0B',
+        }}>
+          📡 当前处于离线模式，AI功能暂不可用
+        </div>
+      )}
+
       <ErrorBoundary>
+      <Suspense fallback={<PageFallback />}>
       <div style={{ position: 'relative', zIndex: 1, paddingBottom: 70 }}>
 
-        {/* --- 首页 --- */}
         {tab === 'home' && !page && (
           <HomePage pets={data.pets}
             onAdd={() => setPage('create')}
@@ -52,13 +103,11 @@ export default function App() {
             themeId={themeId} />
         )}
 
-        {/* --- 创建宠物 --- */}
         {page === 'create' && (
           <CreatePage onSave={(pet) => { addPet(pet); setPage(null); setTab('home') }}
             onBack={() => setPage(null)} />
         )}
 
-        {/* --- 时间线 --- */}
         {page === 'timeline' && currentPet && (
           <TimelinePage pet={currentPet}
             onBack={() => setPage(null)}
@@ -69,7 +118,6 @@ export default function App() {
             onAiStudio={() => { setTab('ai-studio'); setPage(null) }} />
         )}
 
-        {/* --- AI写真列表 --- */}
         {tab === 'ai-studio' && !page && (
           <div className="page">
             <header className="header-sub">
@@ -105,27 +153,63 @@ export default function App() {
           </div>
         )}
 
-        {/* --- AI写真子页面 --- */}
         {page === 'ai-studio' && currentPet && (
           <AiStudioPage pet={currentPet}
             onBack={() => { setPage(null); setTab('home') }}
             onSave={(url, sid) => addAiPhoto(currentPet.id, url, sid)} />
         )}
 
-        {/* --- 模板广场 --- */}
         {tab === 'templates' && (
           <TemplatesPage pets={data.pets} />
         )}
 
-        {/* --- 我的 --- */}
         {tab === 'profile' && (
           <ProfilePage data={data} onImport={importData}
-            petCount={data.pets.length} entryCount={totalEntries} aiCount={totalAi} />
+            petCount={data.pets.length} entryCount={totalEntries} aiCount={totalAi}
+            isLoggedIn={isLoggedIn} user={user}
+            onGoAuth={(mode) => setAuthMode(mode)}
+            onSignOut={signOut} />
         )}
       </div>
+      </Suspense>
       </ErrorBoundary>
 
       <BottomNav active={tab} onChange={switchTab} />
+
+      {/* 欢迎引导浮层 */}
+      {showWelcome && (
+        <div className="modal-mask" style={{ zIndex: 500 }} onClick={() => setShowWelcome(false)}>
+          <ErrorBoundary>
+            <Suspense fallback={<PageFallback />}>
+              <div onClick={e => e.stopPropagation()}>
+                <WelcomePage
+                  onGoAuth={(mode) => { setShowWelcome(false); setAuthMode(mode) }}
+                  onSkip={() => setShowWelcome(false)}
+                />
+              </div>
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      )}
+
+      {/* 登录/注册浮层 */}
+      {authMode && (
+        <div className="modal-mask" style={{ zIndex: 500 }} onClick={() => setAuthMode(null)}>
+          <ErrorBoundary>
+            <Suspense fallback={<PageFallback />}>
+              <div onClick={e => e.stopPropagation()}>
+                <AuthPage
+                  mode={authMode}
+                  onBack={() => setAuthMode(null)}
+                  onSuccess={() => setAuthMode(null)}
+                />
+              </div>
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      )}
+
+      <InstallBanner />
     </div>
   )
 }

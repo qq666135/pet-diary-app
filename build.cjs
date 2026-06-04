@@ -18,6 +18,7 @@ async function main() {
     electronVersion: '42.3.1',
     out: 'release',
     overwrite: true,
+    asar: false,
     ignore: [
       '/src',
       '/public',

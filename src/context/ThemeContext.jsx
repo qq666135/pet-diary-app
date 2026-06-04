@@ -10,7 +10,7 @@ const THEMES = {
       '--ai': '#8B5CF6', '--ai-light': '#F3F0FF',
       '--text': '#1F2937', '--text-secondary': '#6B7280', '--text-muted': '#9CA3AF',
       '--border': '#F3E8DD', '--border-light': '#FDF3EB',
-      '--header-bg': '#FFF0E8',
+      '--header-bg': '#FFF0E8', '--danger': '#EF4444', '--success': '#10B981',
       '--gradient': 'linear-gradient(180deg, #FFFBF7 0%, #FFF5ED 100%)',
     }
   },
@@ -23,7 +23,7 @@ const THEMES = {
       '--ai': '#A855F7', '--ai-light': '#F5F0FF',
       '--text': '#1F2937', '--text-secondary': '#6B7280', '--text-muted': '#9CA3AF',
       '--border': '#FCE7F3', '--border-light': '#FDF2F8',
-      '--header-bg': '#FCE7F3',
+      '--header-bg': '#FCE7F3', '--danger': '#EF4444', '--success': '#10B981',
       '--gradient': 'linear-gradient(180deg, #FFF5F7 0%, #FDF2F8 100%)',
     }
   },
@@ -36,7 +36,7 @@ const THEMES = {
       '--ai': '#6366F1', '--ai-light': '#EEF2FF',
       '--text': '#1F2937', '--text-secondary': '#6B7280', '--text-muted': '#9CA3AF',
       '--border': '#D1FAE5', '--border-light': '#ECFDF5',
-      '--header-bg': '#D1FAE5',
+      '--header-bg': '#D1FAE5', '--danger': '#EF4444', '--success': '#10B981',
       '--gradient': 'linear-gradient(180deg, #F6F9F7 0%, #ECFDF5 100%)',
     }
   },
@@ -49,7 +49,7 @@ const THEMES = {
       '--ai': '#8B5CF6', '--ai-light': '#F3F0FF',
       '--text': '#1F2937', '--text-secondary': '#6B7280', '--text-muted': '#9CA3AF',
       '--border': '#DBEAFE', '--border-light': '#EFF6FF',
-      '--header-bg': '#DBEAFE',
+      '--header-bg': '#DBEAFE', '--danger': '#EF4444', '--success': '#10B981',
       '--gradient': 'linear-gradient(180deg, #F5F9FC 0%, #EFF6FF 100%)',
     }
   },
@@ -62,7 +62,7 @@ const THEMES = {
       '--ai': '#818CF8', '--ai-light': '#EEF2FF',
       '--text': '#1F2937', '--text-secondary': '#6B7280', '--text-muted': '#9CA3AF',
       '--border': '#EDE9FE', '--border-light': '#F5F3FF',
-      '--header-bg': '#EDE9FE',
+      '--header-bg': '#EDE9FE', '--danger': '#EF4444', '--success': '#10B981',
       '--gradient': 'linear-gradient(180deg, #FAF8FC 0%, #F5F3FF 100%)',
     }
   },

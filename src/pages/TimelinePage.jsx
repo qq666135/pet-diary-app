@@ -87,7 +87,14 @@ export default function TimelinePage({ pet, onBack, onAddEntry, onDeleteEntry, o
             onClick={async () => {
               if (pdfGenerating) return
               setPdfGenerating(true)
-              try { await generatePetPDF(pet) } catch (e) { console.error('PDF生成失败:', e) }
+              try {
+                const result = await generatePetPDF(pet)
+                // 手机端：同时生成长图方便分享朋友圈
+                if (result?.longImageUrl && window.Capacitor?.isNativePlatform?.()) {
+                  const { saveImageToGallery } = await import('../utils/storage')
+                  await saveImageToGallery(result.longImageUrl, `${pet.name}_纪念长图.jpg`)
+                }
+              } catch (e) { console.error('PDF生成失败:', e) }
               setPdfGenerating(false)
             }}
             style={{

@@ -1,20 +1,26 @@
 // AI Studio page
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { aiGenerateImage } from '../utils/aiApi'
-import { AI_STYLES_DATA, AI_STYLE_FILTERS, AI_STYLE_OVERLAYS } from '../utils/storage'
+import { AI_STYLES_DATA, AI_STYLE_FILTERS, AI_STYLE_OVERLAYS, saveImageToGallery } from '../utils/storage'
 import { compressImage } from '../utils/helpers'
 
 export default function AiStudioPage({ pet, onBack, onSave }) {
-  const [photo, setPhoto] = useState(null)         // 用户上传的原图
-  const [style, setStyle] = useState(null)           // 选中的风格id
-  const [generated, setGenerated] = useState(null)   // { dataUrl, styleId, ts }
-  const [generating, setGenerating] = useState(false) // 正在生成中
-  const [saved, setSaved] = useState(false)           // 已保存到成长记录
-  const [stylizedUrl, setStylizedUrl] = useState(null) // 风格化后的图片dataURL（用于分享）
-  const [shareCopied, setShareCopied] = useState(false) // 分享文案是否已复制
-  const [aiImage, setAiImage] = useState(null)         // AI生成的图片base64
-  const [aiGenerating, setAiGenerating] = useState(false) // AI生图中
-  const [aiProgress, setAiProgress] = useState('')       // AI进度提示
+  const [photo, setPhoto] = useState(null)
+  const [style, setStyle] = useState(null)
+  const [generated, setGenerated] = useState(null)
+  const [generating, setGenerating] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [stylizedUrl, setStylizedUrl] = useState(null)
+  const [shareCopied, setShareCopied] = useState(false)
+  const [aiImage, setAiImage] = useState(null)
+  const [aiGenerating, setAiGenerating] = useState(false)
+  const [aiProgress, setAiProgress] = useState('')
+  const aiAbortRef = useRef(null)
+
+  // 组件卸载时取消进行中的AI请求
+  useEffect(() => {
+    return () => { if (aiAbortRef.current) aiAbortRef.current.abort() }
+  }, [])
 
   const handleUpload = (e) => {
     const f = e.target.files[0]
@@ -28,18 +34,47 @@ export default function AiStudioPage({ pet, onBack, onSave }) {
     r.readAsDataURL(f)
   }
 
+  // 快速滤镜：Canvas渲染（与保存逻辑一致，预览即所得）
   const handleGenerate = () => {
     if (!photo || !style) return
     setGenerating(true)
-    setTimeout(() => {
-      setGenerated({ dataUrl: photo, styleId: style, ts: Date.now() })
-      setGenerating(false)
-    }, 1500)
+    // 用RAF让loading状态先渲染一帧，再执行Canvas绘制
+    requestAnimationFrame(() => {
+      const img = new Image()
+      img.onload = () => {
+        const c = document.createElement('canvas')
+        c.width = img.width; c.height = img.height
+        const ctx = c.getContext('2d')
+        ctx.filter = AI_STYLE_FILTERS[style] || 'none'
+        ctx.drawImage(img, 0, 0, c.width, c.height)
+        if (AI_STYLE_OVERLAYS[style] && AI_STYLE_OVERLAYS[style] !== 'transparent') {
+          ctx.filter = 'none'
+          ctx.fillStyle = AI_STYLE_OVERLAYS[style]
+          ctx.fillRect(0, 0, c.width, c.height)
+        }
+        const url = c.toDataURL('image/jpeg', 0.9)
+        setStylizedUrl(url)
+        setGenerated({ dataUrl: url, styleId: style, ts: Date.now() })
+        setGenerating(false)
+      }
+      img.onerror = () => {
+        // 加载失败时用原图兜底
+        setStylizedUrl(photo)
+        setGenerated({ dataUrl: photo, styleId: style, ts: Date.now() })
+        setGenerating(false)
+      }
+      img.src = photo
+    })
   }
 
-  // AI生图
+  // AI生图（带取消机制）
   const handleAiGenerate = async () => {
     if (!photo || !style || aiGenerating) return
+    // 取消上一次未完成的请求
+    if (aiAbortRef.current) aiAbortRef.current.abort()
+    const controller = new AbortController()
+    aiAbortRef.current = controller
+
     setAiGenerating(true)
     setAiImage(null)
     setAiProgress('正在提交AI任务...')
@@ -50,10 +85,10 @@ export default function AiStudioPage({ pet, onBack, onSave }) {
           dots = (dots + 1) % 4
           setAiProgress(`AI创作中${'.'.repeat(dots)}`)
         }, 800)
-        aiGenerateImage(pet.breed, pet.name, style).then(res => {
-          clearInterval(timer)
-          resolve(res)
-        })
+        aiGenerateImage(pet.breed, pet.name, style, controller.signal)
+          .then(res => resolve(res))
+          .catch(() => resolve(null))
+          .finally(() => clearInterval(timer))
       })
       if (result) {
         setAiImage(result)
@@ -62,9 +97,12 @@ export default function AiStudioPage({ pet, onBack, onSave }) {
         setAiProgress('AI生成失败，请重试')
       }
     } catch (e) {
-      console.error('AI生图异常:', e)
-      setAiProgress('网络错误，请重试')
+      if (e.name !== 'AbortError') {
+        console.error('AI生图异常:', e)
+        setAiProgress('网络错误，请重试')
+      }
     }
+    aiAbortRef.current = null
     setAiGenerating(false)
   }
 
@@ -104,14 +142,12 @@ export default function AiStudioPage({ pet, onBack, onSave }) {
     img.src = photo
   }
 
-  // 保存风格化图片到本地
-  const handleDownload = () => {
+  // 保存风格化图片到本地/相册
+  const handleDownload = async () => {
     const url = stylizedUrl || aiImage
     if (!url) return
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${pet.name}_AI写真_${AI_STYLES_DATA.find(s=>s.id===style)?.name || 'style'}.jpg`
-    a.click()
+    const filename = `${pet.name}_AI写真_${AI_STYLES_DATA.find(s=>s.id===style)?.name || 'style'}.jpg`
+    await saveImageToGallery(url, filename)
   }
 
   // 复制分享文案
@@ -246,10 +282,7 @@ export default function AiStudioPage({ pet, onBack, onSave }) {
                     <div className="gen-loading"><span className="spinner big" /> <p>AI正在创作...</p></div>
                   ) : (
                     <div className="styled-img">
-                      <img src={photo} alt="" style={{ filter: AI_STYLE_FILTERS[style] || 'none' }} />
-                      {AI_STYLE_OVERLAYS[style] && AI_STYLE_OVERLAYS[style] !== 'transparent' && (
-                        <div className="styled-overlay" style={{ background: AI_STYLE_OVERLAYS[style] }} />
-                      )}
+                      <img src={stylizedUrl || generated?.dataUrl || photo} alt="" />
                     </div>
                   )}
                 </div>

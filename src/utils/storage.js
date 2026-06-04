@@ -1,16 +1,339 @@
 const STORAGE_KEY = 'pet-diary-data'
 
-export function loadData() {
+// 平台检测
+const isElectron = () => typeof window !== 'undefined' && !!(window.electronAPI)
+const isCapacitor = () => typeof window !== 'undefined' && !!(window.Capacitor?.isNativePlatform?.())
+
+// ── Capacitor 原生模块（懒加载，避免 Web 环境报错）──
+let _Filesystem = null, _Preferences = null, _Share = null, _Capacitor = null
+async function getFilesystem() {
+  if (_Filesystem) return _Filesystem
+  if (!isCapacitor()) return null
+  try {
+    const mod = await import('@capacitor/filesystem')
+    _Filesystem = mod.Filesystem
+    return _Filesystem
+  } catch { return null }
+}
+async function getPreferences() {
+  if (_Preferences) return _Preferences
+  if (!isCapacitor()) return null
+  try {
+    const mod = await import('@capacitor/preferences')
+    _Preferences = mod.Preferences
+    return _Preferences
+  } catch { return null }
+}
+async function getShare() {
+  if (_Share) return _Share
+  if (!isCapacitor()) return null
+  try {
+    const mod = await import('@capacitor/share')
+    _Share = mod.Share
+    return _Share
+  } catch { return null }
+}
+function getCapacitor() {
+  if (_Capacitor) return _Capacitor
+  if (!isCapacitor()) return null
+  _Capacitor = window.Capacitor
+  return _Capacitor
+}
+
+// ── 数据存取选择器 ──
+// Capacitor → Preferences API（更可靠）
+// Electron → 文件系统（IPC）
+// Web → localStorage
+
+async function platformLoadJSON() {
+  if (isCapacitor()) {
+    const prefs = await getPreferences()
+    if (prefs) {
+      const { value } = await prefs.get({ key: STORAGE_KEY })
+      if (value) {
+        try { const parsed = JSON.parse(value); if (parsed?.pets) return parsed } catch {}
+      }
+    }
+  }
+  // fallback: localStorage
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw)
-  } catch (e) {}
-  saveData(DEMO_DATA)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed?.pets) return parsed
+    }
+  } catch {}
+  return null
+}
+
+async function platformSaveJSON(data) {
+  const json = JSON.stringify(data)
+  // 1. Capacitor Preferences
+  if (isCapacitor()) {
+    const prefs = await getPreferences()
+    if (prefs) {
+      try { await prefs.set({ key: STORAGE_KEY, value: json }) } catch {}
+    }
+  }
+  // 2. localStorage 双写
+  try { localStorage.setItem(STORAGE_KEY, json) } catch {}
+}
+
+// ── 加载数据 ──
+export async function loadData() {
+  // Electron: 从 Documents/毛孩子成长记/data.json 读取（自动备份恢复）
+  if (isElectron()) {
+    try {
+      let data = await window.electronAPI.loadData()
+      if (data && data.pets) return data
+      // 尝试从 localStorage 迁移（老版本升级）
+      const legacy = localStorage.getItem(STORAGE_KEY)
+      if (legacy) {
+        try {
+          const parsed = JSON.parse(legacy)
+          if (parsed && parsed.pets) {
+            await window.electronAPI.saveData(parsed)
+            localStorage.removeItem(STORAGE_KEY)
+            return parsed
+          }
+        } catch (e) { /* legacy data corrupted, continue */ }
+      }
+    } catch (e) {
+      console.error('文件存储读取失败:', e)
+    }
+  }
+
+  // Capacitor / Web: 从 Preferences / localStorage 读取
+  const data = await platformLoadJSON()
+  if (data) return data
+
+  // 首次使用，返回演示数据
   return JSON.parse(JSON.stringify(DEMO_DATA))
 }
 
-export function saveData(data) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+// ── 保存数据 ──
+export async function saveData(data) {
+  // Electron: 写入 Documents/毛孩子成长记/data.json（原子写入 + 自动备份）
+  if (isElectron()) {
+    // 同时在 localStorage 保留副本
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)) } catch {}
+    const result = await window.electronAPI.saveData(data)
+    if (!result.success) console.error('文件存储写入失败:', result.error)
+    return result
+  }
+
+  // Capacitor / Web
+  await platformSaveJSON(data)
+  return { success: true }
+}
+
+// ── 导出备份 ──
+export async function exportBackupToDesktop() {
+  if (isElectron()) {
+    return await window.electronAPI.exportBackup()
+  }
+
+  const json = JSON.stringify(await loadData(), null, 2)
+  const filename = `毛孩子成长记-备份-${new Date().toISOString().slice(0, 10)}.json`
+
+  // Capacitor → 分享文件
+  if (isCapacitor()) {
+    const Share = await getShare()
+    const Filesystem = await getFilesystem()
+    if (Share && Filesystem) {
+      try {
+        const base64 = btoa(unescape(encodeURIComponent(json)))
+        const result = await Filesystem.writeFile({
+          path: filename,
+          data: base64,
+          directory: 'Cache',
+        })
+        await Share.share({
+          title: '毛孩子成长记 - 数据备份',
+          text: '请保存此备份文件，可用于恢复数据',
+          url: result.uri,
+          dialogTitle: '分享备份文件',
+        })
+        return { success: true, path: filename }
+      } catch (e) {
+        return { success: false, error: e.message }
+      }
+    }
+  }
+
+  // Web → 下载 JSON
+  try {
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = filename; a.click()
+    URL.revokeObjectURL(url)
+    return { success: true, path: filename }
+  } catch (e) {
+    return { success: false, error: e.message }
+  }
+}
+
+// ── 照片路径工具 ──
+let _capacitorBasePath = null
+async function getCapacitorBasePath() {
+  if (_capacitorBasePath) return _capacitorBasePath
+  const Capacitor = getCapacitor()
+  const Filesystem = await getFilesystem()
+  if (!Capacitor || !Filesystem) return ''
+  try {
+    // 获取 Data 目录的 URI 前缀，用于构造完整路径
+    const result = await Filesystem.getUri({ directory: 'Data', path: '' })
+    _capacitorBasePath = result.uri
+    return _capacitorBasePath
+  } catch { return '' }
+}
+
+export function getPhotoSrc(photo) {
+  if (!photo) return ''
+  // Capacitor 文件路径 → 转换为 WebView 可访问 URL
+  if (photo.startsWith('capacitor://') || photo.startsWith('http://localhost/_capacitor_file_')) {
+    return photo
+  }
+  // Electron 文件路径 → HTTP 服务
+  if (photo.startsWith('photos/')) {
+    return `${window.location.origin}/${photo}`
+  }
+  // base64 data URL 或外部 URL → 直接使用
+  return photo
+}
+
+// ── 照片存为文件 ──
+// Electron: 写入 Documents/毛孩子成长记/photos/
+// Capacitor: 写入 Filesystem Data 目录
+// Web: 保持 base64
+
+function base64ToBlob(dataUrl) {
+  const mime = dataUrl.match(/^data:(image\/\w+);base64,/)
+  const raw = dataUrl.split(',')[1]
+  return { blob: raw, mime: mime ? mime[1] : 'image/jpeg' }
+}
+
+export async function savePhotoAsFile(petId, dataUrl, filename) {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return dataUrl
+
+  // Electron
+  if (isElectron()) {
+    const result = await window.electronAPI.savePhoto({ petId, dataUrl, filename })
+    return result.success ? result.path : dataUrl
+  }
+
+  // Capacitor → Filesystem
+  if (isCapacitor()) {
+    const Filesystem = await getFilesystem()
+    if (!Filesystem) return dataUrl
+    try {
+      const dir = petId ? `photos/${petId}` : 'photos/shared'
+      const ext = (dataUrl.match(/^data:image\/(\w+);base64,/) || [,'jpeg'])[1]
+      const name = filename || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}.${ext === 'jpeg' ? 'jpg' : ext}`
+      const { blob: rawData } = base64ToBlob(dataUrl)
+      await Filesystem.writeFile({
+        path: `${dir}/${name}`,
+        data: rawData,
+        directory: 'Data',
+        recursive: true,
+      })
+      // 构造 Capacitor WebView 可加载的 URL
+      const Capacitor = getCapacitor()
+      const basePath = await getCapacitorBasePath()
+      const nativePath = `${basePath}/${dir}/${name}`
+      return Capacitor ? Capacitor.convertFileSrc(nativePath) : nativePath
+    } catch (e) {
+      console.error('Filesystem 写入照片失败:', e.message)
+      return dataUrl // fallback: 保持 base64
+    }
+  }
+
+  // Web → 保持 base64
+  return dataUrl
+}
+
+// 批量转换条目中的照片
+export async function saveEntryPhotos(entry, petId) {
+  if (!entry?.photos?.length) return entry
+  const converted = await Promise.all(
+    entry.photos.map(p => savePhotoAsFile(petId, p))
+  )
+  return { ...entry, photos: converted }
+}
+
+// ── 删除照片文件 ──
+export async function deletePhotoFile(photoUrl) {
+  if (!photoUrl) return
+  if (isElectron()) {
+    try { await window.electronAPI.deletePhoto(photoUrl) } catch {}
+    return
+  }
+  if (isCapacitor()) {
+    const Filesystem = await getFilesystem()
+    if (!Filesystem) return
+    try {
+      // 从 URL 中提取相对路径
+      const Capacitor = getCapacitor()
+      const basePath = await getCapacitorBasePath()
+      let path = photoUrl
+      if (Capacitor && basePath) {
+        path = photoUrl.replace(Capacitor.convertFileSrc(basePath) + '/', '')
+          .replace(/^capacitor:\/\/localhost\/_capacitor_file_\//, '')
+          .replace(/^http:\/\/localhost\/_capacitor_file_\//, '')
+      }
+      await Filesystem.deleteFile({ path, directory: 'Data' }).catch(() => {})
+    } catch {}
+  }
+}
+
+// ── 保存图片到相册 / 分享（手机端）──
+export async function saveImageToGallery(dataUrl, filename) {
+  if (!dataUrl) return { success: false, error: '无图片数据' }
+  const name = filename || `毛孩子_${Date.now().toString(36)}.jpg`
+
+  // Electron → 下载到本地
+  if (isElectron()) {
+    const a = document.createElement('a')
+    a.href = dataUrl; a.download = name; a.click()
+    return { success: true }
+  }
+
+  // Capacitor → Filesystem 写入 + Share
+  if (isCapacitor()) {
+    const Filesystem = await getFilesystem()
+    const Share = await getShare()
+    if (!Filesystem) return { success: false, error: 'Filesystem 不可用' }
+    try {
+      const { blob: rawData } = base64ToBlob(dataUrl)
+      const result = await Filesystem.writeFile({
+        path: name,
+        data: rawData,
+        directory: 'Cache',
+      })
+      // 分享 → 用户可以保存到相册
+      if (Share) {
+        await Share.share({
+          title: '毛孩子成长记',
+          text: '🐾 毛孩子成长记 · 分享美好瞬间',
+          url: result.uri,
+          dialogTitle: '保存或分享图片',
+        })
+      }
+      return { success: true, path: result.uri }
+    } catch (e) {
+      // Share 被取消不算失败
+      if (e.message?.includes('canceled') || e.message?.includes('Cancelled')) {
+        return { success: true }
+      }
+      return { success: false, error: e.message }
+    }
+  }
+
+  // Web → 下载
+  const a = document.createElement('a')
+  a.href = dataUrl; a.download = name; a.click()
+  return { success: true }
 }
 
 export function genId() {
@@ -42,19 +365,32 @@ export const breedEmoji = {
 
 export function getEmoji(breed) { return breedEmoji[breed] || '❤️' }
 
+// 生成相对日期的演示数据（避免日期随时间变陈旧）
+function _demoDate(daysAgo) {
+  const d = new Date()
+  d.setDate(d.getDate() - daysAgo)
+  return d.toISOString().slice(0, 10)
+}
+function _demoBirthday(yearsAgo, monthsExtra = 0) {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - yearsAgo)
+  d.setMonth(d.getMonth() - monthsExtra)
+  return d.toISOString().slice(0, 10)
+}
+
 export const DEMO_DATA = {
   pets: [
     {
       id: '1',
       name: '小橘',
       breed: '橘猫',
-      birthday: '2024-03-01',
+      birthday: _demoBirthday(2, 3),
       photo: '',
       entries: [
-        { id: 'e1', date: '2026-06-01', photos: [], content: '今天小橘学会了开柜子偷零食，太聪明了！🐱', type: 'diary', tags: ['搞笑'] },
-        { id: 'e2', date: '2026-05-28', photos: [], content: '第一次洗澡，叫得跟杀猪一样 😂', type: 'diary', tags: ['第一次'] },
-        { id: 'e3', date: '2026-05-20', photos: [], content: '🎉 小橘2岁生日！', type: 'milestone', tags: ['纪念日'] },
-        { id: 'e4', date: '2026-05-15', photos: [], content: '打了今年的疫苗，很乖没有闹', type: 'milestone', tags: ['健康'] },
+        { id: 'e1', date: _demoDate(3), photos: [], content: '今天小橘学会了开柜子偷零食，太聪明了！🐱', type: 'diary', tags: ['搞笑'] },
+        { id: 'e2', date: _demoDate(7), photos: [], content: '第一次洗澡，叫得跟杀猪一样 😂', type: 'diary', tags: ['第一次'] },
+        { id: 'e3', date: _demoDate(15), photos: [], content: '🎉 小橘2岁生日！', type: 'milestone', tags: ['纪念日'] },
+        { id: 'e4', date: _demoDate(20), photos: [], content: '打了今年的疫苗，很乖没有闹', type: 'milestone', tags: ['健康'] },
       ]
     }
   ]

@@ -1,8 +1,19 @@
 // AI API 模块 — 阿里云百炼（通义千问 + 通义万相）
-// API Key 通过环境变量 VITE_AI_API_KEY 注入，或运行时设置
-const getApiKey = () => {
-  if (typeof window !== 'undefined' && window.__AI_API_KEY__) return window.__AI_API_KEY__
-  return import.meta.env.VITE_AI_API_KEY || ''
+// Electron: API Key 由主进程从 .env 读取，通过 IPC 安全传递
+// Capacitor/Web: 用户在"我的"页面设置，存入 localStorage
+// 开发模式: 浏览器控制台 window.__AI_API_KEY__ = 'sk-xxx'
+const getApiKey = async () => {
+  // 1. Electron → 主进程 IPC 安全获取
+  if (typeof window !== 'undefined' && window.electronAPI) {
+    return await window.electronAPI.getApiKey() || ''
+  }
+  // 2. Capacitor/手机 → 用户设置的 key
+  try {
+    const stored = localStorage.getItem('pet-api-key')
+    if (stored) return stored
+  } catch (e) { /* ignore */ }
+  // 3. 开发模式 → 手动注入
+  return (typeof window !== 'undefined' && window.__AI_API_KEY__) || ''
 }
 
 const BASE = 'https://dashscope.aliyuncs.com'
@@ -41,7 +52,7 @@ const STYLE_PROMPTS = {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)) }
 
 export async function aiRewritePetVoice(content, petType = 'general') {
-  const key = getApiKey(); if (!key) return null
+  const key = await getApiKey(); if (!key) return null
   const prompt = VOICE_PROMPTS[petType] || VOICE_PROMPTS.general
   try {
     const res = await fetch(`${BASE}/compatible-mode/v1/chat/completions`, {
@@ -58,32 +69,45 @@ export async function aiRewritePetVoice(content, petType = 'general') {
   } catch (e) { console.error('AI文案失败:', e); return null }
 }
 
-export async function aiGenerateImage(petBreed, petName, styleId) {
-  const key = getApiKey(); if (!key) return null
+export async function aiGenerateImage(petBreed, petName, styleId, signal) {
+  const key = await getApiKey(); if (!key) return null
   const stylePrompt = STYLE_PROMPTS[styleId] || STYLE_PROMPTS['van-gogh']
   const prompt = `A cute pet ${petBreed}, named ${petName}. ${stylePrompt}. High quality, no text, no watermark.`
   try {
+    if (signal?.aborted) return null
     const res = await fetch(`${BASE}/api/v1/services/aigc/text2image/image-synthesis`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'X-DashScope-Async': 'enable' },
       body: JSON.stringify({ model: 'wanx2.0-t2i-turbo', input: { prompt }, parameters: { size: '1024*1024', n: 1 } }),
+      signal,
     })
     const data = await res.json()
     if (!data.output?.task_id) return null
     for (let i = 0; i < 15; i++) {
+      if (signal?.aborted) return null
       await sleep(2000)
-      const pollRes = await fetch(`${BASE}/api/v1/tasks/${data.output.task_id}`, { headers: { 'Authorization': `Bearer ${key}` } })
+      if (signal?.aborted) return null
+      const pollRes = await fetch(`${BASE}/api/v1/tasks/${data.output.task_id}`, {
+        headers: { 'Authorization': `Bearer ${key}` },
+        signal,
+      })
       const pollData = await pollRes.json()
       if (pollData.output?.task_status === 'SUCCEEDED') {
         const imgUrl = pollData.output.results?.[0]?.url
         if (imgUrl) {
-          const imgRes = await fetch(imgUrl)
+          const imgRes = await fetch(imgUrl, { signal })
           const blob = await imgRes.blob()
-          return new Promise(resolve => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob) })
+          return new Promise((resolve, reject) => {
+            if (signal?.aborted) { reject(new DOMException('Aborted', 'AbortError')); return }
+            const r = new FileReader()
+            r.onload = () => resolve(r.result)
+            r.onerror = reject
+            r.readAsDataURL(blob)
+          })
         }
       }
       if (pollData.output?.task_status === 'FAILED') return null
     }
     return null
-  } catch (e) { console.error('AI生图失败:', e); return null }
+  } catch (e) { if (e.name !== 'AbortError') console.error('AI生图失败:', e); return null }
 }

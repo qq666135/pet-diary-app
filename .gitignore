@@ -16,6 +16,10 @@ dist-ssr
 release/
 app-package/
 
+# Capacitor native projects (generated)
+android/
+ios/
+
 # Secrets
 .env
 

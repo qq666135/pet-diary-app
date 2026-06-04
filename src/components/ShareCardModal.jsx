@@ -1,7 +1,7 @@
 // Share card modal - generate & share flow
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { generateShareCard, generateShareText } from '../utils/shareGenerator'
-import { SHARE_STYLES } from '../utils/storage'
+import { SHARE_STYLES, saveImageToGallery } from '../utils/storage'
 
 export default function ShareCardModal({ pet, entry, onClose }) {
   const [styleId, setStyleId] = useState('warm')
@@ -10,20 +10,19 @@ export default function ShareCardModal({ pet, entry, onClose }) {
   const [saved, setSaved] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const handleGenerate = () => {
+  // 自动生成卡片（cardUrl 为 null 时触发，避免 render 中调用副作用）
+  useEffect(() => {
+    if (cardUrl) return
     const url = generateShareCard({ pet, entry, styleId })
     setCardUrl(url)
     setShareText(generateShareText(pet, entry))
     setSaved(false)
     setCopied(false)
-  }
+  }, [cardUrl, pet, entry, styleId])
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!cardUrl) return
-    const a = document.createElement('a')
-    a.href = cardUrl
-    a.download = `${pet.name}_${entry.date}_成长记.jpg`
-    a.click()
+    await saveImageToGallery(cardUrl, `${pet.name}_${entry.date}_成长记.jpg`)
     setSaved(true)
   }
 
@@ -33,7 +32,6 @@ export default function ShareCardModal({ pet, entry, onClose }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      // Fallback
       const ta = document.createElement('textarea')
       ta.value = shareText
       document.body.appendChild(ta)
@@ -43,11 +41,6 @@ export default function ShareCardModal({ pet, entry, onClose }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }
-  }
-
-  // Generate on mount
-  if (!cardUrl) {
-    handleGenerate()
   }
 
   return (

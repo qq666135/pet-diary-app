@@ -358,6 +358,9 @@ export async function generatePetPDF(pet) {
     drawBackCover(pet),
   ]
 
+  // 生成长图（手机端优先使用）
+  const longImageUrl = generateLongImage(pages)
+
   // 懒加载jsPDF（避免启动时加载影响app渲染）
   const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
@@ -369,7 +372,38 @@ export async function generatePetPDF(pet) {
     pdf.addImage(dataUrl, 'JPEG', 0, 0, pdfW, pdfH)
   })
 
-  // 下载
+  // Blob URL 方式下载（比 pdf.save() 手机兼容性更好）
   const filename = `${pet.name}_成长纪念册.pdf`
-  pdf.save(filename)
+  const pdfBlob = pdf.output('blob')
+  const blobUrl = URL.createObjectURL(pdfBlob)
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  // 延迟释放 Blob URL，确保下载触发
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 3000)
+
+  return { longImageUrl, filename }
+}
+
+// 将所有页面垂直拼接成一张长图（适合手机分享）
+function generateLongImage(pages) {
+  const totalH = pages.reduce((sum, c) => sum + c.height, 0)
+  const maxW = Math.max(...pages.map(c => c.width))
+  const canvas = document.createElement('canvas')
+  canvas.width = maxW
+  canvas.height = totalH
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#FFFBF7'
+  ctx.fillRect(0, 0, maxW, totalH)
+
+  let y = 0
+  pages.forEach(pageCanvas => {
+    ctx.drawImage(pageCanvas, 0, y)
+    y += pageCanvas.height
+  })
+
+  return canvas.toDataURL('image/jpeg', 0.85)
 }
