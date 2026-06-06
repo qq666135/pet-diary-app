@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS idx_profiles_username ON profiles(username);
 
 -- 2. 宠物档案
 CREATE TABLE IF NOT EXISTS pets (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   breed TEXT DEFAULT '',
@@ -32,8 +32,8 @@ CREATE INDEX IF NOT EXISTS idx_pets_user ON pets(user_id);
 
 -- 3. 成长记录
 CREATE TABLE IF NOT EXISTS entries (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  pet_id UUID NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  pet_id TEXT NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
   type TEXT DEFAULT 'diary',
   date TEXT NOT NULL,
   content TEXT DEFAULT '',
